@@ -1,0 +1,57 @@
+# Crew
+
+![Rusty Crew](docs/images/banner.svg)
+
+[Download the latest Windows release](https://github.com/rusty-win-tools/Crew/releases/latest)
+
+Crew is a local board for coding jobs on Windows x64 and ARM64. Name each agent or teammate yourself. Crew does not launch agents, inspect accounts or processes, read chat history, discover repositories in the background or send decisions anywhere.
+
+## Track a job
+
+1. Choose **New job**, or drop one worktree folder or task file. Set a name, optional agent label, status, manual progress, notes and pending questions (one per line).
+2. Optionally attach a trusted Git worktree **root** containing `.git`, an explicit UTF-8 task file, or both. **Save and check job** checks just that job. Jobs without sources are manual. **Edit** changes board metadata; **Remove** requires confirmation and never deletes source files.
+3. Use **Refresh all** to take fresh snapshots of the saved sources, or **Check** on one job. **Refresh every minute** is opt-in for this session only. On restart the board loads metadata without checking saved paths.
+4. Search by job, agent, status, branch, file, task or note. Narrow the list to open or completed work, decisions, overlaps or errors/conflicts. The selected job shows progress, latest Git status, task lines and shared paths. The copy button copies a path; it does not open or execute it.
+5. Use **Decisions** to find pending questions. Edit a board question to resolve it, or update its source file outside Crew and refresh. **Overlaps** links each affected job to its changed path. Refresh all before comparing worktrees checked at different times.
+
+### Task file format
+
+Attach a Markdown or plain-text file up to 1 MiB. For example:
+
+```text
+- [x] Add the parser
+- [ ] Update the preview
+- [ ] Decision: Keep the old export format?
+? Who will validate the ARM64 build?
+```
+
+Progress above is 1/3. Bare, bulleted or numbered `[ ]` and `[x]`/`[X]` lines count, except in fenced code blocks. An open item or standalone line starting with `?`, `Decision:` or `Blocked:` contributes a decision. Completed decisions drop out. With no checkboxes, or when the file cannot be read, the job uses its manual percentage. Job status is always your own label, not an inferred agent state. Crew never edits task files.
+
+### Git and privacy
+
+- For repo checks, install recent Git for Windows (2.46+ recommended) with `git.exe` on `PATH`, then restart Crew. Manual jobs and task files do not require Git. If Git reports a different worktree root or an access problem, choose the correct root and check its permissions. Crew does not override Git's ownership checks.
+- Checks run local `git config` queries, `git rev-parse` and NUL-delimited `git status --porcelain=v2 --branch`. They disable optional index writes, hooks, filesystem monitors, prompts, network protocols and lazy fetching. Repositories with local config includes or external filter/diff drivers are skipped rather than running their commands. Global and system Git config are disabled, so output can differ from your usual terminal.
+- Status includes staged, unstaged, unmerged and untracked paths, not ignored files, submodule changes or already-committed branch diffs. The first status character describes the index, the second the working tree. `.` means unchanged, `M` modified, `A` added, `D` deleted, `R` renamed and `??` untracked. Non-UTF-8 paths and status over 16 MiB produce an error, not a partial list.
+- Paths are compared case-insensitively only for jobs with the same canonical common Git directory, including linked worktrees. Both ends of renames participate. Different clones do not match. Overlap is a coordination hint, not a merge-conflict prediction or proof of which agent edited a file.
+- `%LOCALAPPDATA%\Crew\board.json` stores the job metadata and selected paths in plain text. Avoid putting secrets in notes. The same folder holds appearance settings and a session lock. Git and task snapshots stay in memory. If the board is invalid, Crew refuses to overwrite it; restore or move it and use **Retry**.
+
+| Shortcut | Action |
+| --- | --- |
+| Ctrl+N | Add a job |
+| Ctrl+F | Focus the current page's search |
+| F5 | Refresh every saved job |
+| Esc | Cancel a dialog |
+| Ctrl+B | Toggle compact sidebar |
+
+## Build
+
+Use stable Rust for Windows MSVC, Visual Studio C++ build tools, the Windows SDK and recent Git for Windows. For an ARM64 cross-build install the corresponding MSVC tools and Rust target.
+
+```powershell
+cargo test --locked
+cargo clippy --all-targets --locked -- -D warnings
+.\release.ps1
+.\release.ps1 -Architecture arm64
+```
+
+Tests create and remove isolated fixtures inside the project directory. Git setup writes only those disposable repositories, using a fixture identity. Tests cover linked worktrees, renames, unrelated repositories, read-only status, task progress, pending questions, filtering and board storage.
