@@ -16,6 +16,8 @@ public sealed partial class MainWindow
     private readonly StackPanel[] feeds = [new(), new(), new()];
     private readonly int[] offsets = new int[3], requests = new int[3], sizes = [30, 30, 30];
     private readonly ListView jobList = new() { SelectionMode = ListViewSelectionMode.Single };
+    private readonly Border boardPanes = new();
+    private readonly Border boardMessage = new() { Visibility = Visibility.Collapsed };
     private readonly StackPanel overview = new() { Spacing = 10 };
     private readonly ComboBox filter = new() { PlaceholderText = "All jobs", MinWidth = 152 };
     private readonly CheckBox automatic = new() { Content = "Refresh every minute" };
@@ -73,7 +75,7 @@ public sealed partial class MainWindow
             previous[i].Click += async (_, _) => await GuardAsync(() => LoadPageAsync(page, Math.Max(0, offsets[page] - sizes[page])));
             next[i].Click += async (_, _) => await GuardAsync(() => LoadPageAsync(page, offsets[page] + sizes[page]));
             feeds[i].Spacing = 10;
-            var actions = Bar(ActionButton("Refresh all", () => CheckAsync(null)),
+            var actions = RustyUi.Toolbar(ActionButton("Refresh all", () => CheckAsync(null)),
                 ActionButton("New job", () => EditJobAsync(null), true));
             AddPage(titles[i], icons[i], MakePage(i), () => LoadPageAsync(page, offsets[page]), actions);
         }
@@ -131,23 +133,19 @@ public sealed partial class MainWindow
         return panel;
     }
 
-    private static StackPanel Bar(params UIElement[] items)
+    private static Grid Pager(Button back, TextBlock label, Button forward)
     {
-        var panel = Stack(items);
-        panel.Orientation = Orientation.Horizontal;
-        panel.Spacing = 8;
-        return panel;
+        label.TextAlignment = TextAlignment.Center;
+        label.VerticalAlignment = VerticalAlignment.Center;
+        return Row(back, label, forward);
     }
 
-    private static Grid Columns(FrameworkElement left, FrameworkElement right, double? leftWidth = null)
+    private static TextBlock JobLabel(string text)
     {
-        var grid = new Grid { ColumnSpacing = 12 };
-        grid.ColumnDefinitions.Add(new() { Width = leftWidth is double width ? new(width) : new(1, GridUnitType.Star) });
-        grid.ColumnDefinitions.Add(new());
-        Grid.SetColumn(right, 1);
-        grid.Children.Add(left);
-        grid.Children.Add(right);
-        return grid;
+        var label = Label(text);
+        label.TextWrapping = TextWrapping.Wrap;
+        label.TextTrimming = TextTrimming.None;
+        return label;
     }
 
     private static ScrollViewer Scroll(UIElement content) => new()
@@ -166,22 +164,61 @@ public sealed partial class MainWindow
 
     private static TextBlock Prose(string text) => new() { Text = text, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true };
 
-    private static ProgressBar Meter(int value) => new() { Minimum = 0, Maximum = 100, Value = value };
+    private static ProgressBar Meter(int value, string name)
+    {
+        var bar = new ProgressBar { Minimum = 0, Maximum = 100, Value = value };
+        AutomationProperties.SetName(bar, $"{name} progress");
+        return bar;
+    }
 
     private Grid MakePage(int page)
     {
         var reset = IconButton("\uE711", "Clear search and reset filters");
         reset.Click += async (_, _) => await GuardAsync(() => ResetFiltersAsync(page));
-        var tools = Row(page == 0 ? filter : new Grid(), queries[page], Bar(reset, previous[page], next[page]));
-        var top = Stack(page == 0 ? Row(automatic, summaries[0], history) : summaries[page], tools, ranges[page]);
-        var grid = new Grid { RowSpacing = 8 };
+        previous[page].IsEnabled = next[page].IsEnabled = false;
+        var search = Row(page == 0 ? filter : new Grid(), queries[page], reset);
+        var tools = RustyUi.Pair(search, Pager(previous[page], ranges[page], next[page]), 560, 2.5);
+        summaries[page].VerticalAlignment = VerticalAlignment.Center;
+        var top = Stack(page == 0 ? RustyUi.Pair(summaries[0], RustyUi.Toolbar(automatic, history), 670, 1.26)
+            : summaries[page], tools);
+        top.Spacing = 6;
+        var grid = new Grid { RowSpacing = 12 };
         grid.RowDefinitions.Add(new() { Height = GridLength.Auto });
         grid.RowDefinitions.Add(new());
         grid.Children.Add(top);
-        FrameworkElement body = page == 0 ? Columns(jobList, BuildDetails(), 254) : Scroll(feeds[page]);
+        var body = page == 0 ? BoardWorkspace() : Scroll(feeds[page]);
         Grid.SetRow(body, 1);
         grid.Children.Add(body);
         return grid;
+    }
+
+    private ScrollViewer BoardWorkspace()
+    {
+        const double breakpoint = 690;
+        var jobs = Card(jobList);
+        jobs.Padding = new(4);
+        jobs.VerticalAlignment = VerticalAlignment.Top;
+        var details = BuildDetails();
+        var pair = RustyUi.Pair(jobs, details, breakpoint, .52);
+        boardPanes.Child = pair;
+        var body = Scroll(Stack(boardPanes, boardMessage));
+        void Fit()
+        {
+            bool stacked = pair.ActualWidth < breakpoint;
+            double available = body.ActualHeight - 10;
+            jobList.MaxHeight = stacked ? 204 : Math.Max(220, available - 10);
+            details.Height = stacked ? double.NaN : Math.Max(400, available);
+        }
+        body.SizeChanged += (_, _) => Fit();
+        pair.SizeChanged += (_, _) => Fit();
+        return body;
+    }
+
+    private void ShowBoardMessage(UIElement message)
+    {
+        boardPanes.Visibility = Visibility.Collapsed;
+        boardMessage.Child = message;
+        boardMessage.Visibility = Visibility.Visible;
     }
 
     private async Task ResetFiltersAsync(int page)
@@ -219,11 +256,16 @@ public sealed partial class MainWindow
         catch
         {
             opening = null;
-            var body = page == 0 ? overview : feeds[page];
-            body.Children.Clear();
-            body.Children.Add(Card(Stack(Heading("Board unavailable"),
-                Hint("Your board has not been replaced. Restore or move the file, then retry."),
-                ActionButton("Retry", () => LoadPageAsync(page, 0)))));
+            Status("Could not load saved jobs.");
+            var message = Stack(RustyUi.Empty("\uE7BA", "Board unavailable",
+                "Your board has not been replaced. Restore or move the file, then retry."),
+                ActionButton("Retry", () => LoadPageAsync(page, 0)));
+            if (page == 0) ShowBoardMessage(message);
+            else
+            {
+                feeds[page].Children.Clear();
+                feeds[page].Children.Add(message);
+            }
             throw;
         }
         string op = page switch { 0 => "board", 1 => "decisions", _ => "overlaps" };
@@ -240,7 +282,6 @@ public sealed partial class MainWindow
         offsets[page] = offset;
         var rows = result.GetProperty("rows");
         ranges[page].Text = total == 0 ? "No matches" : $"{offset + 1}–{offset + rows.GetArrayLength()} of {total}";
-        if (page == 1 && decisionName != null) ranges[page].Text += $"  ·  {decisionName}  ·  Clear filters to show all jobs";
         previous[page].IsEnabled = offset > 0;
         next[page].IsEnabled = offset + sizes[page] < total;
         if (page != 0)
@@ -279,7 +320,7 @@ public sealed partial class MainWindow
                 if (selected == index) position = jobList.Items.Count;
                 int pct = row.GetProperty("percent").GetInt32();
                 string title = row.GetProperty("name").ToString();
-                string owner = $"{row.GetProperty("agent")}  ·  {row.GetProperty("status")}";
+                string owner = $"{row.GetProperty("status")}  ·  {row.GetProperty("agent")}";
                 var parts = new List<string>();
                 if (row.GetProperty("issues").GetBoolean()) parts.Add("Issue");
                 if (row.GetProperty("pending").GetInt32() > 0) parts.Add($"{row.GetProperty("pending")} pending");
@@ -288,11 +329,14 @@ public sealed partial class MainWindow
                 if (row.GetProperty("unchecked").GetBoolean()) parts.Add("Not checked");
                 if (parts.Count == 0) parts.Add(row.GetProperty("tasks").GetBoolean() ? "Task file" : "Manual");
                 string flags = string.Join("  ·  ", parts);
-                var tile = Stack(Row(new Grid(), Label(title), Caption($"{pct}%")), Caption(owner), Hint(flags), Meter(pct));
+                var name = RustyUi.Cell(title);
+                name.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
+                var tile = Stack(RustyUi.Cells((name, 3.6), (RustyUi.Cell($"{pct}%", true), 1)),
+                    RustyUi.Cell(owner, muted: true), Meter(pct, title), Hint(flags));
                 tile.Spacing = 5;
                 var item = new ListViewItem
                 {
-                    Content = tile, Tag = index, HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new(10, 10, 10, 12)
+                    Content = tile, Tag = index, Style = StyleFor("ResultItem")
                 };
                 AutomationProperties.SetName(item, $"{title}, {owner}, {pct}%, {flags}");
                 ToolTipService.SetToolTip(item, $"{title}\n{owner}\n{flags}");
@@ -303,17 +347,21 @@ public sealed partial class MainWindow
         finally { filling = false; }
         if (jobList.SelectedItem is ListViewItem { Tag: int job })
         {
+            boardMessage.Visibility = Visibility.Collapsed;
+            boardMessage.Child = null;
+            boardPanes.Visibility = Visibility.Visible;
             jobList.ScrollIntoView(jobList.SelectedItem);
             await SelectAsync(job);
             return;
         }
         selected = null;
         ClearDetails();
-        overview.Children.Add(Card(Stack(Heading(jobCount == 0 ? "Track your first job" : "No matching jobs"),
-            Hint(jobCount == 0 ? "Name a teammate or agent. Drop a trusted Git worktree or a UTF-8 task list to validate and attach it. Git runs only on approved checks."
+        ShowBoardMessage(Stack(RustyUi.Empty(jobCount == 0 ? "\uE8F1" : "\uE721",
+            jobCount == 0 ? "Track your first job" : "No matching jobs",
+            jobCount == 0 ? "Name a teammate or agent. Drop a trusted Git worktree or a UTF-8 task list to validate and attach it. Git runs only on approved checks."
                 : "Clear the search or choose All jobs to see the full board."),
             jobCount == 0 ? ActionButton("New job", () => EditJobAsync(null), true) :
-                ActionButton("Reset filters", () => ResetFiltersAsync(0)))));
+                ActionButton("Reset filters", () => ResetFiltersAsync(0))));
     }
 
     private async Task CheckAsync(int? index, bool polling = false)

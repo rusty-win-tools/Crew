@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Windows.ApplicationModel.DataTransfer;
 
@@ -51,8 +52,11 @@ public sealed partial class MainWindow
             {
                 Minimum = 0, Maximum = 100, StepFrequency = 1, Value = index == null ? 0 : job.GetProperty("percent").GetInt32()
             };
-            progress.Header = $"Manual progress  ·  {progress.Value}%";
-            progress.ValueChanged += (_, _) => progress.Header = $"Manual progress  ·  {progress.Value}%";
+            AutomationProperties.SetName(progress, "Manual progress");
+            var percentage = RustyUi.Cell($"{progress.Value:0}%", true);
+            progress.ValueChanged += (_, _) => percentage.Text = $"{progress.Value:0}%";
+            var manual = Stack(RustyUi.Cells((RustyUi.Cell("Manual progress"), 2.5), (percentage, 1)), progress);
+            manual.Spacing = 4;
             state.SelectionChanged += (_, _) => { if (state.SelectedItem?.ToString() == "Done") progress.Value = 100; };
             var notes = new TextBox
             {
@@ -67,11 +71,12 @@ public sealed partial class MainWindow
             };
             var repository = Hint("");
             var taskFile = Hint("");
+            repository.IsTextSelectionEnabled = taskFile.IsTextSelectionEnabled = true;
             var removeRepo = IconButton("\uE711", "Detach worktree without deleting it");
             var removeTask = IconButton("\uE711", "Detach task file without deleting it");
             var dialog = new ContentDialog
             {
-                XamlRoot = Root.XamlRoot, Title = index == null ? "New job" : "Edit job",
+                XamlRoot = Root.XamlRoot, RequestedTheme = Root.RequestedTheme, Title = index == null ? "New job" : "Edit job",
                 CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Close
             };
             var warning = new InfoBar { Severity = InfoBarSeverity.Error, IsClosable = false };
@@ -148,12 +153,13 @@ public sealed partial class MainWindow
             var chooseFile = ActionButton("Task file…", () => AttachAsync(async () =>
                 await OpenFileAsync(".md", ".markdown", ".txt") is string path ? [path] : null, "file"));
             Sources();
-            fields.Content = Stack(Columns(name, agent), Columns(state, progress), notes, questions,
-                Label("Optional read-only sources"),
-                Hint("Drop one trusted Git root containing .git or UTF-8 task file (up to 1 MiB) at a time. Crew validates attachments locally. Nothing is saved until you choose Save. Avoid secrets."),
+            var attachments = RustyUi.Inset(Stack(JobLabel("Optional read-only sources"),
+                Hint("Drop one trusted Git root containing .git or UTF-8 task file (up to 1 MiB) at a time. Crew validates attachments locally."),
                 Row(chooseRoot, repository, removeRepo), Row(chooseFile, taskFile, removeTask),
-                Hint("Job details and paths are stored unencrypted. “Save only” pauses automatic checks. Git status runs only for requested checks."),
-                Hint("Markdown checkboxes replace manual progress. Open “Decision:” or “Blocked:” items and lines starting with ? appear in Decisions."));
+                Hint("Markdown checkboxes replace manual progress. Open “Decision:” or “Blocked:” items and lines starting with ? appear in Decisions.")));
+            fields.Content = Stack(RustyUi.Pair(name, agent, 380, 1.2), RustyUi.Pair(state, manual, 380, .85),
+                notes, questions, attachments,
+                Hint("Save stores details and paths unencrypted. Avoid secrets. “Save only” pauses automatic checks. Git status runs only for requested checks."));
             fields.MaxHeight = Math.Max(175, Root.ActualHeight - 296);
             fields.AllowDrop = true;
             fields.DragOver += (_, args) =>
