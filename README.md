@@ -1,5 +1,10 @@
 <p align="center"><img src="docs/images/banner.svg" width="100%" alt="Rusty Crew: Track coding work and overlapping file changes"></p>
 <h1 align="center"><img src="docs/images/icon.svg" width="40" height="40" align="middle" alt=""> Rusty Crew</h1>
+<p align="center">
+  <a href="https://github.com/rusty-win-tools/Crew/actions/workflows/windows.yml"><img src="https://github.com/rusty-win-tools/Crew/actions/workflows/windows.yml/badge.svg?branch=main" alt="Windows CI and release"></a>
+  <a href="https://github.com/rusty-win-tools/Crew/actions/workflows/security.yml"><img src="https://github.com/rusty-win-tools/Crew/actions/workflows/security.yml/badge.svg?branch=main" alt="Repository security"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
+</p>
 <p align="center"><a href="#windows-downloads">Install</a> &middot; <a href="#track-a-job">Track a job</a> &middot; <a href="#build">Build</a> &middot; <a href="https://github.com/rusty-win-tools/Crew/blob/main/docs/images/icon.ico?raw=true">Windows icon</a></p>
 
 Crew is a local board for coding jobs on Windows x64 and ARM64. Name each agent or teammate yourself. Crew does not launch agents, inspect accounts or processes, read chat history, discover repositories in the background or send decisions anywhere.
@@ -14,12 +19,12 @@ Choose the download that matches **Settings > System > About > System type**. No
 | Windows on Arm (ARM64) | [Install ARM64](https://github.com/rusty-win-tools/Crew/releases/latest/download/Crew-windows-arm64.msi) | [ARM64 ZIP](https://github.com/rusty-win-tools/Crew/releases/latest/download/Crew-windows-arm64.zip) |
 
 - **Installer:** Close the app before updating. Run the MSI, then open **Rusty Crew** from Start. It installs for your account only. Uninstall in **Settings > Apps** without removing your data or portable copies.
-- **Portable:** Extract the ZIP to a folder and run `Crew.exe`. No setup is required.
+- **Portable:** Extract the **entire ZIP** into a new folder and run `Crew.exe`. Keep `rusty-crew-engine.exe`, the runtime, resources and subfolders together.
 
-The [latest release](https://github.com/rusty-win-tools/Crew/releases/latest) includes standalone executables and checksums.
-To verify an MSI, ZIP or EXE, open PowerShell in your download folder and run
-`Get-FileHash .\Crew-windows-x64.msi -Algorithm SHA256`, replacing the filename with yours.
-Compare the hash with the entry for that filename in `SHA256SUMS.txt` from the same release.
+Both formats contain the WinUI 3 app, its local Rust engine, .NET and the Windows App SDK.
+`Crew.exe` alone is not a portable copy. To check the download in PowerShell, run
+`Get-FileHash .\Crew-windows-x64.msi -Algorithm SHA256`, replacing the filename with your MSI or ZIP.
+Compare the hash with the entry in [SHA256SUMS.txt](https://github.com/rusty-win-tools/Crew/releases/latest/download/SHA256SUMS.txt) from the same release.
 
 ## Track a job
 
@@ -48,7 +53,7 @@ Progress above is 1/3. Bare, bulleted or numbered `[ ]` and `[x]`/`[X]` lines co
 - Checks run local `git config` queries, `git rev-parse` and NUL-delimited `git status --porcelain=v2 --branch`. They disable optional index writes, hooks, filesystem monitors, prompts, network protocols and lazy fetching. Repositories with local config includes or external filter/diff drivers are skipped rather than running their commands. Global and system Git config are disabled, so output can differ from your usual terminal.
 - Status includes staged, unstaged, unmerged and untracked paths, not ignored files, submodule changes or already-committed branch diffs. The first status character describes the index, the second the working tree. `.` means unchanged, `M` modified, `A` added, `D` deleted, `R` renamed and `??` untracked. Non-UTF-8 paths and status over 16 MiB produce an error, not a partial list.
 - Paths are compared case-insensitively only for jobs with the same canonical common Git directory, including linked worktrees. Both ends of renames participate. Different clones do not match. Overlap is a coordination hint, not a merge-conflict prediction or proof of which agent edited a file.
-- `%LOCALAPPDATA%\Crew\board.json` stores the job metadata and selected paths in plain text. Avoid putting secrets in notes. The same folder holds appearance settings and a session lock. Git and task snapshots stay in memory. If the board is invalid, Crew refuses to overwrite it; restore or move it and use **Retry**.
+- `%LOCALAPPDATA%\Rusty\Crew.WinUI\board.json` stores the job metadata and selected paths in plain text. Avoid putting secrets in notes. The same folder holds appearance settings and a session lock. Git and task snapshots stay in memory. If the board is invalid, Crew refuses to overwrite it; restore or move it and use **Retry**.
 
 | Shortcut | Action |
 | --- | --- |
@@ -77,22 +82,28 @@ Removing a workset never removes source files.
 From Hub or a shortcut, `Crew.exe --handoff "C:\Example\input"` routes local
 paths through the same import flow at startup. Use supported input types only.
 
-## WinUI 3 preview
+## WinUI 3 and local builds
 
-The optional WinUI 3 interface uses a local Rust engine. It stores its own settings
-and Worksets under `%LOCALAPPDATA%\Rusty\Crew.WinUI`. The release downloads
-still use the original interface; some features and shortcuts differ.
+The Windows downloads use WinUI 3 and a local Rust engine. Settings and
+Worksets live in `%LOCALAPPDATA%\Rusty\Crew.WinUI`, separate from the classic app.
 
-From the repository root, with the .NET 10 SDK, Windows App Runtime 2, stable Rust
+For a framework-dependent build, use the .NET 10 SDK, Windows App Runtime 2, stable Rust
 for MSVC, Visual C++ tools and the Windows SDK:
 
 ```powershell
-dotnet build .\winui\RustyCrew.csproj -c Release -r win-x64
+dotnet build .\winui\RustyCrew.csproj -c Release -r win-x64 -p:Platform=x64
 cargo test --locked --release --manifest-path .\winui\engine\Cargo.toml
 ```
 
-Open `RustyCrew.exe` in the build output. Keep `rusty-crew-engine.exe` and
+Open `Crew.exe` in the build output. Keep `rusty-crew-engine.exe` and
 the other output files beside it. Press **Ctrl+Alt+J** for Worksets and help.
+
+For a self-contained build, run `.\release.ps1` from the repository root.
+It checks the Rust engine, publishes the WinUI project and verifies the ZIP
+under `dist`. The root Cargo project also contains the classic interface.
+GitHub Actions builds x64 and ARM64, checks the installers against the ZIPs,
+and publishes both formats and checksums only for the current approved PR
+merge on `main`.
 
 ## Build
 
@@ -109,7 +120,7 @@ Tests create and remove isolated fixtures inside the project directory. Git setu
 
 ### Build the Windows installer
 
-From the repository root in PowerShell 7.3 or later, with the .NET 8 SDK or newer:
+From the repository root in PowerShell 7.3 or later, with the .NET 10 SDK:
 
 ```powershell
 .\release.ps1 -Architecture x64
@@ -117,5 +128,5 @@ From the repository root in PowerShell 7.3 or later, with the .NET 8 SDK or newe
 ```
 
 Use `arm64` in both commands for Windows on Arm. The installer script restores WiX 5.0.2
-in a temporary folder and checks the packaged executable against the ZIP before writing
+in a temporary folder and checks every installed file against the ZIP before writing
 the MSI to `dist`.
